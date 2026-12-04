@@ -232,7 +232,7 @@
       <!-- Rodapé da tela de login -->
       <div class="pt-6 text-center space-y-2">
         <p class="text-[11px] text-slate-400">
-          Hospedado no Netlify/Vercel?
+          Hospedado na Vercel/Netlify?
           <button type="button" onclick="openFirebaseConfigModal()" class="text-emerald-400 font-semibold underline hover:text-emerald-300">
             Configurar banco em nuvem
           </button>
@@ -881,11 +881,11 @@
         <div id="firebase-config-status-box" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed"></div>
 
         <div class="space-y-2 text-xs text-slate-600 leading-relaxed">
-          <p class="font-bold text-slate-900">Como ativar no seu link do Netlify (1 vez):</p>
+          <p class="font-bold text-slate-900">Como ativar no seu link da Vercel/Netlify:</p>
           <ol class="list-decimal pl-4 space-y-1">
-            <li>Acesse <strong>console.firebase.google.com</strong> e crie um projeto gratuito.</li>
-            <li>Ative <strong>Authentication</strong> (provedor <em>E-mail/senha</em> e <em>Anônimo</em>) e crie o <strong>Firestore Database</strong>.</li>
-            <li>Em <em>Configurações do Projeto &gt; Seus aplicativos (Web)</em>, copie o objeto <code class="bg-slate-100 px-1 rounded">firebaseConfig</code> e cole abaixo:</li>
+            <li>Acesse <strong>console.firebase.google.com</strong> e abra seu projeto.</li>
+            <li>Em <em>Configurações do Projeto &gt; Seus aplicativos (Web)</em>, copie o trecho <code class="bg-slate-100 px-1 rounded">firebaseConfig</code> e cole abaixo:</li>
+            <li>Certifique-se de adicionar este domínio em <em>Authentication &gt; Settings &gt; Authorized domains</em>.</li>
           </ol>
         </div>
 
@@ -893,7 +893,7 @@
           <textarea
             id="firebase-config-input"
             rows="5"
-            placeholder='{"apiKey": "AIza...", "authDomain": "seu-app.firebaseapp.com", "projectId": "seu-app", ...}'
+            placeholder='Cole aqui o bloco firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "..." }'
             class="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
           ></textarea>
           <button type="submit" class="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
@@ -934,8 +934,13 @@
 
   </div>
 
-  <!-- ===================================================== -->
-  <!-- LÓGICA DO APLICATIVO (JAVASCRIPT)                     -->
+  <!-- Renderiza ícones imediatamente antes de carregar módulos remotos -->
+  <script>
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  </script>
+
   <!-- ===================================================== -->
   <!-- LÓGICA DO APLICATIVO (JAVASCRIPT + FIREBASE CLOUD)    -->
   <!-- ===================================================== -->
@@ -966,8 +971,8 @@
     // =========================================================================
     // 1. INICIALIZAÇÃO DO FIREBASE (NUVEM MULTI-USUÁRIO)
     // =========================================================================
-    // Se quiser publicar no Netlify sem precisar colar a config na tela,
-    // você pode substituir `null` abaixo pelo objeto firebaseConfig do seu projeto.
+    // Cole seu objeto { apiKey: "...", ... } no lugar de `null` abaixo
+    // (ou configure diretamente pelo botão "Configurar banco em nuvem" no app).
     // Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
 // TODO: Add SDKs for Firebase products that you want to use
@@ -987,8 +992,27 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'finai-cloud-app';
+    const FB_STORAGE_KEY = 'finai_firebase_config_v1';
+
+    function readLocalStorageSafe(key) {
+      try {
+        return window.localStorage ? window.localStorage.getItem(key) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeLocalStorageSafe(key, value) {
+      try {
+        if (window.localStorage) window.localStorage.setItem(key, value);
+      } catch (e) {}
+    }
 
     function resolveFirebaseConfig() {
+      if (DEFAULT_FIREBASE_CONFIG && DEFAULT_FIREBASE_CONFIG.apiKey) {
+        return DEFAULT_FIREBASE_CONFIG;
+      }
+
       if (typeof __firebase_config !== 'undefined' && __firebase_config) {
         try {
           return typeof __firebase_config === 'string'
@@ -998,7 +1022,17 @@ const app = initializeApp(firebaseConfig);
           console.error('Erro ao ler __firebase_config:', e);
         }
       }
-      // Permite carregar config via hash da URL (#fb=...) quando salvo na tela inicial do celular
+
+      // Recupera configuração salva no dispositivo (Vercel / Netlify / celular)
+      const savedLocal = readLocalStorageSafe(FB_STORAGE_KEY);
+      if (savedLocal) {
+        try {
+          const parsedLocal = JSON.parse(savedLocal);
+          if (parsedLocal && parsedLocal.apiKey) return parsedLocal;
+        } catch (e) {}
+      }
+
+      // Fallback via hash da URL (#fb=...)
       try {
         const hash = window.location.hash || '';
         const match = hash.match(/fb=([^&]+)/);
@@ -1007,7 +1041,7 @@ const app = initializeApp(firebaseConfig);
         }
       } catch (e) {}
 
-      return DEFAULT_FIREBASE_CONFIG;
+      return null;
     }
 
     let firebaseApp = null;
@@ -1067,7 +1101,7 @@ const app = initializeApp(firebaseConfig);
 
     const state = {
       currentUser: null,
-      authMode: 'login', // 'login' | 'register'
+      authMode: 'login',
       transactions: [],
       budgets: {},
       lastDiagnosis: null,
@@ -1110,7 +1144,6 @@ const app = initializeApp(firebaseConfig);
 
       const userId = user.uid;
 
-      // 1. Escuta em tempo real das transações do usuário (sem orderBy composto)
       unsubTransactions = onSnapshot(
         getUserTransactionsCol(userId),
         (snapshot) => {
@@ -1127,7 +1160,6 @@ const app = initializeApp(firebaseConfig);
         }
       );
 
-      // 2. Escuta em tempo real de limites, diagnóstico e chave Gemini do usuário
       unsubSettings = onSnapshot(
         getUserSettingsDoc(userId),
         (docSnap) => {
@@ -1224,7 +1256,6 @@ const app = initializeApp(firebaseConfig);
           document.getElementById('auth-screen').classList.add('hidden');
           document.getElementById('authenticated-shell').classList.remove('hidden');
 
-          // Se for primeiro acesso do usuário de demonstração, popula exemplos se estiver vazio
           try {
             const settingsSnap = await getDoc(getUserSettingsDoc(user.uid));
             if (!settingsSnap.exists() && user.isAnonymous) {
@@ -1354,20 +1385,30 @@ const app = initializeApp(firebaseConfig);
           if (name) {
             await updateProfile(cred.user, { displayName: name });
           }
-          if (shouldSeed) {
-            await seedSampleDataForUser(cred.user);
-          } else {
-            await setDoc(getUserSettingsDoc(cred.user.uid), {
-              budgets: {},
-              lastDiagnosis: null,
-              geminiApiKey: '',
-              displayName: name || email.split('@')[0],
-              email,
-              initialized: true,
-            });
+          let dbBlocked = false;
+          try {
+            if (shouldSeed) {
+              await seedSampleDataForUser(cred.user);
+            } else {
+              await setDoc(getUserSettingsDoc(cred.user.uid), {
+                budgets: {},
+                lastDiagnosis: null,
+                geminiApiKey: '',
+                displayName: name || email.split('@')[0],
+                email,
+                initialized: true,
+              });
+            }
+          } catch (dbErr) {
+            dbBlocked = true;
+            console.warn('Conta criada, mas Firestore bloqueou escrita inicial:', dbErr);
           }
           updateUserHeaderUI(cred.user);
-          showToast('Conta criada e sincronizada!');
+          if (dbBlocked) {
+            showToast('Conta criada! Publique as Regras do Firestore para sincronizar.', true);
+          } else {
+            showToast('Conta criada e sincronizada!');
+          }
         } else {
           await signInWithEmailAndPassword(auth, email, password);
           showToast('Bem-vindo de volta!');
@@ -1419,7 +1460,7 @@ const app = initializeApp(firebaseConfig);
         statusBox.innerHTML = '<strong>Servidor Conectado!</strong> O banco em nuvem já está ativo. Você pode criar contas e sincronizar entre dispositivos.';
       } else {
         statusBox.className = 'p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed';
-        statusBox.innerHTML = '<strong>Nenhuma configuração externa detectada:</strong> Cole o JSON do seu projeto Firebase abaixo para ativar o login no seu link do Netlify.';
+        statusBox.innerHTML = '<strong>Banco ainda não conectado neste site:</strong> Cole o bloco <code class="bg-white px-1 rounded">firebaseConfig</code> do seu projeto Firebase abaixo para ativar o login imediatamente.';
       }
       document.getElementById('modal-firebase-config').classList.remove('hidden');
       lucide.createIcons();
@@ -1429,35 +1470,39 @@ const app = initializeApp(firebaseConfig);
       document.getElementById('modal-firebase-config').classList.add('hidden');
     }
 
+    function extractFirebaseConfigObject(rawText) {
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+      const extracted = {};
+      keys.forEach((k) => {
+        const regex = new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`);
+        const m = rawText.match(regex);
+        if (m && m[1]) extracted[k] = m[1].trim();
+      });
+      return extracted;
+    }
+
     function handleSaveFirebaseConfig(e) {
       e.preventDefault();
       const raw = document.getElementById('firebase-config-input').value.trim();
       if (!raw) return;
 
-      try {
-        // Aceita tanto JSON puro quanto trecho JS colado do console do Firebase
-        const jsonMatch = raw.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new Error('Objeto JSON não encontrado');
-        const normalized = jsonMatch[0]
-          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
-          .replace(/'/g, '"');
-        const parsed = JSON.parse(normalized);
+      const parsed = extractFirebaseConfigObject(raw);
+      if (!parsed.apiKey || !parsed.projectId) {
+        showToast('Não encontrei apiKey ou projectId no texto colado', true);
+        return;
+      }
 
-        if (!parsed.apiKey || !parsed.projectId) {
-          throw new Error('Campos apiKey ou projectId ausentes');
-        }
-
-        const ok = initFirebaseServices(parsed);
-        if (ok) {
-          // Salva no hash da URL para persistir ao adicionar na tela inicial sem usar localStorage
-          window.location.hash = 'fb=' + btoa(encodeURIComponent(JSON.stringify(parsed)));
-          closeFirebaseConfigModal();
-          showToast('Servidor Firebase conectado!');
-        } else {
-          showToast('Configuração inválida do Firebase', true);
-        }
-      } catch (err) {
-        showToast('Formato inválido. Cole o objeto { apiKey: ... }', true);
+      const ok = initFirebaseServices(parsed);
+      if (ok) {
+        const serialized = JSON.stringify(parsed);
+        writeLocalStorageSafe(FB_STORAGE_KEY, serialized);
+        try {
+          window.location.hash = 'fb=' + btoa(encodeURIComponent(serialized));
+        } catch (err) {}
+        closeFirebaseConfigModal();
+        showToast('Servidor Firebase conectado!');
+      } else {
+        showToast('Configuração inválida do Firebase', true);
       }
     }
 
@@ -2223,7 +2268,7 @@ ${topExpenses || 'Nenhum gasto registrado.'}
           : 'Chave da API do Gemini necessária';
         const errorDesc = hasCustomKey
           ? 'Verifique se a chave colada está correta e ativa no Google AI Studio, ou use o botão Testar Conexão nas configurações.'
-          : 'Para usar o assistente de IA fora do Preview, cole sua chave gratuita do Google AI Studio nas configurações.';
+          : 'Para usar o assistente de IA diretamente no seu celular, cole sua chave gratuita do Google AI Studio nas configurações.';
         const detailHTML = err?.apiDetail
           ? `<p class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300/60 font-mono text-[11px] text-amber-950 break-words">Detalhe: ${escapeHTML(err.apiDetail)}</p>`
           : '';
@@ -2762,12 +2807,13 @@ ${contextText}`
       renderAITab();
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
+    function bootstrapApp() {
       window.lucide = window.lucide || { createIcons: () => {} };
 
       const now = new Date();
       const monthLabel = now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-      document.getElementById('header-month-label').textContent = monthLabel;
+      const monthEl = document.getElementById('header-month-label');
+      if (monthEl) monthEl.textContent = monthLabel;
 
       const fbConfig = resolveFirebaseConfig();
       const initialized = initFirebaseServices(fbConfig);
@@ -2776,7 +2822,13 @@ ${contextText}`
       }
 
       lucide.createIcons();
-    });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootstrapApp);
+    } else {
+      bootstrapApp();
+    }
   </script>
 </body>
 </html>
