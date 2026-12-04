@@ -968,7 +968,13 @@
     // =========================================================================
     // Se quiser publicar no Netlify sem precisar colar a config na tela,
     // você pode substituir `null` abaixo pelo objeto firebaseConfig do seu projeto.
-    const firebaseConfig = {
+    // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
   apiKey: "AIzaSyDFNW5zpuJTDc5TwAGXXcMwW2iyhNOL_GQ",
   authDomain: "finai-app-ac091.firebaseapp.com",
   projectId: "finai-app-ac091",
@@ -976,6 +982,9 @@
   messagingSenderId: "861088128279",
   appId: "1:861088128279:web:68838641647c43c3626b52"
 };
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
 
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'finai-cloud-app';
 
