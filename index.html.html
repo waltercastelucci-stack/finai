@@ -1213,6 +1213,58 @@
             const settingsSnap = await getDoc(getUserSettingsDoc(user.uid));
             if (!settingsSnap.exists() && user.isAnonymous) {
               await seedSampleDataForUser(user);
+            }
+          } catch (e) {
+            console.warn('Aviso ao verificar perfil inicial:', e);
+          }
+
+          attachCloudListeners(user);
+        } else {
+          state.currentUser = null;
+          detachCloudListeners();
+          document.getElementById('authenticated-shell').classList.add('hidden');
+          document.getElementById('auth-screen').classList.remove('hidden');
+          lucide.createIcons();
+        }
+      });
+    }
+
+    function switchAuthMode(mode) {
+      state.authMode = mode;
+      const loginTab = document.getElementById('auth-tab-login');
+      const regTab = document.getElementById('auth-tab-register');
+      const nameGroup = document.getElementById('auth-name-group');
+      const sampleGroup = document.getElementById('auth-sample-group');
+      const submitText = document.getElementById('btn-auth-submit-text');
+      const errBox = document.getElementById('auth-error-box');
+
+      errBox.classList.add('hidden');
+
+      if (mode === 'register') {
+        regTab.className = 'py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white shadow-xs transition';
+        loginTab.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+        nameGroup.classList.remove('hidden');
+        sampleGroup.classList.remove('hidden');
+        submitText.textContent = 'Criar Conta e Sincronizar';
+      } else {
+        loginTab.className = 'py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white shadow-xs transition';
+        regTab.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+        nameGroup.classList.add('hidden');
+        sampleGroup.classList.add('hidden');
+        submitText.textContent = 'Entrar na Conta';
+      }
+    }
+
+    function toggleAuthPasswordVisibility() {
+      const input = document.getElementById('auth-password');
+      const icon = document.getElementById('auth-eye-icon');
+      if (!input || !icon) return;
+      const isPass = input.type === 'password';
+      input.type = isPass ? 'text' : 'password';
+      icon.setAttribute('data-lucide', isPass ? 'eye-off' : 'eye');
+      lucide.createIcons();
+    }
+
     function mapFirebaseAuthError(err) {
       const code = typeof err === 'string' ? err : (err?.code || '');
       const rawMsg = typeof err === 'object' ? (err?.message || '') : '';
@@ -1337,36 +1389,6 @@
       } catch (err) {
         console.error('Erro no acesso rápido:', err);
         errBox.textContent = mapFirebaseAuthError(err);
-        errBox.classList.remove('hidden');
-      } finally {
-        btn.disabled = false;
-        btn.classList.remove('opacity-60');
-      }
-    }
-
-    async function loginAsPreviewUser() {
-      const errBox = document.getElementById('auth-error-box');
-      errBox.classList.add('hidden');
-
-      if (!auth || !db) {
-        openFirebaseConfigModal();
-        return;
-      }
-
-      const btn = document.getElementById('btn-quick-demo');
-      btn.disabled = true;
-      btn.classList.add('opacity-60');
-
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-        showToast('Conectado à sessão na nuvem!');
-      } catch (err) {
-        console.error('Erro no acesso rápido:', err);
-        errBox.textContent = mapFirebaseAuthError(err.code);
         errBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
