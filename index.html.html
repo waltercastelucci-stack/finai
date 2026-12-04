@@ -968,14 +968,7 @@
     // =========================================================================
     // Se quiser publicar no Netlify sem precisar colar a config na tela,
     // você pode substituir `null` abaixo pelo objeto firebaseConfig do seu projeto.
-    const DEFAULT_FIREBASE_CONFIG = {
-     apiKey: "SUA_API_KEY",
-     authDomain: "seu-projeto.firebaseapp.com",
-     projectId: "seu-projeto",
-     storageBucket: "seu-projeto.firebasestorage.app",
-     messagingSenderId: "000000000000",
-     appId: "1:000000000000:web:abcdef123456"
-   };
+    const DEFAULT_FIREBASE_CONFIG = null;
 
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'finai-cloud-app';
 
@@ -1220,82 +1213,52 @@
             const settingsSnap = await getDoc(getUserSettingsDoc(user.uid));
             if (!settingsSnap.exists() && user.isAnonymous) {
               await seedSampleDataForUser(user);
-            }
-          } catch (e) {}
+    function mapFirebaseAuthError(err) {
+      const code = typeof err === 'string' ? err : (err?.code || '');
+      const rawMsg = typeof err === 'object' ? (err?.message || '') : '';
+      let friendly = '';
 
-          attachCloudListeners(user);
-          lucide.createIcons();
-        } else {
-          detachCloudListeners();
-          state.currentUser = null;
-          state.transactions = [];
-          state.budgets = {};
-          state.lastDiagnosis = null;
-          state.geminiApiKey = '';
-          state.chatHistory = [];
-          document.getElementById('authenticated-shell').classList.add('hidden');
-          document.getElementById('auth-screen').classList.remove('hidden');
-          lucide.createIcons();
-        }
-      });
-    }
-
-    function switchAuthMode(mode) {
-      state.authMode = mode;
-      const tabLogin = document.getElementById('auth-tab-login');
-      const tabReg = document.getElementById('auth-tab-register');
-      const nameGroup = document.getElementById('auth-name-group');
-      const nameInput = document.getElementById('auth-name');
-      const sampleGroup = document.getElementById('auth-sample-group');
-      const submitText = document.getElementById('btn-auth-submit-text');
-      const errBox = document.getElementById('auth-error-box');
-
-      errBox.classList.add('hidden');
-
-      if (mode === 'register') {
-        tabReg.className = 'py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white shadow-xs transition';
-        tabLogin.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-        nameGroup.classList.remove('hidden');
-        sampleGroup.classList.remove('hidden');
-        nameInput.required = true;
-        submitText.textContent = 'Criar Conta e Sincronizar';
-      } else {
-        tabLogin.className = 'py-2.5 rounded-xl text-xs font-bold bg-slate-900 text-white shadow-xs transition';
-        tabReg.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-        nameGroup.classList.add('hidden');
-        sampleGroup.classList.add('hidden');
-        nameInput.required = false;
-        submitText.textContent = 'Entrar na Conta';
-      }
-    }
-
-    function toggleAuthPasswordVisibility() {
-      const input = document.getElementById('auth-password');
-      const icon = document.getElementById('auth-eye-icon');
-      if (!input || !icon) return;
-      const isPass = input.type === 'password';
-      input.type = isPass ? 'text' : 'password';
-      icon.setAttribute('data-lucide', isPass ? 'eye-off' : 'eye');
-      lucide.createIcons();
-    }
-
-    function mapFirebaseAuthError(code) {
       switch (code) {
         case 'auth/invalid-credential':
         case 'auth/user-not-found':
         case 'auth/wrong-password':
-          return 'E-mail ou senha incorretos. Confira seus dados ou crie uma conta.';
+          friendly = 'E-mail ou senha incorretos. Confira seus dados ou crie uma conta.';
+          break;
         case 'auth/email-already-in-use':
-          return 'Este e-mail já possui uma conta cadastrada. Use a aba Entrar.';
+          friendly = 'Este e-mail já possui uma conta cadastrada. Use a aba Entrar.';
+          break;
         case 'auth/weak-password':
-          return 'A senha deve ter pelo menos 6 caracteres.';
+          friendly = 'A senha deve ter pelo menos 6 caracteres.';
+          break;
         case 'auth/invalid-email':
-          return 'Digite um endereço de e-mail válido.';
+          friendly = 'Digite um endereço de e-mail válido.';
+          break;
         case 'auth/operation-not-allowed':
-          return 'O login por E-mail/Senha ainda não foi ativado no painel Authentication do Firebase.';
+        case 'auth/configuration-not-found':
+          friendly = 'O login por E-mail/Senha ainda não foi ativado. No Firebase Console, vá em Authentication > Sign-in method e ative E-mail/senha.';
+          break;
+        case 'auth/unauthorized-domain':
+          friendly = `Este domínio (${window.location.hostname}) não está autorizado no Firebase. Adicione-o em Authentication > Settings > Authorized domains.`;
+          break;
+        case 'auth/invalid-api-key':
+        case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+          friendly = 'A apiKey do Firebase está inválida ou incompleta. Confira o objeto firebaseConfig.';
+          break;
+        case 'auth/network-request-failed':
+          friendly = 'Falha de rede ao conectar no Firebase. Verifique sua internet ou bloqueadores de anúncios.';
+          break;
+        case 'auth/too-many-requests':
+          friendly = 'Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.';
+          break;
+        case 'permission-denied':
+          friendly = 'Conta criada, mas o Firestore bloqueou o acesso. Publique as Regras (Rules) na aba Firestore Database.';
+          break;
         default:
-          return 'Não foi possível autenticar. Verifique sua conexão e a configuração da nuvem.';
+          friendly = 'Não foi possível autenticar. Verifique a configuração do Firebase.';
       }
+
+      const detailTag = code ? ` (Código: ${code})` : (rawMsg ? ` (${rawMsg})` : '');
+      return friendly + detailTag;
     }
 
     async function handleAuthSubmit(e) {
@@ -1343,7 +1306,37 @@
         }
       } catch (err) {
         console.error('Erro de autenticação:', err);
-        errBox.textContent = mapFirebaseAuthError(err.code);
+        errBox.textContent = mapFirebaseAuthError(err);
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+      }
+    }
+
+    async function loginAsPreviewUser() {
+      const errBox = document.getElementById('auth-error-box');
+      errBox.classList.add('hidden');
+
+      if (!auth || !db) {
+        openFirebaseConfigModal();
+        return;
+      }
+
+      const btn = document.getElementById('btn-quick-demo');
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        showToast('Conectado à sessão na nuvem!');
+      } catch (err) {
+        console.error('Erro no acesso rápido:', err);
+        errBox.textContent = mapFirebaseAuthError(err);
         errBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
