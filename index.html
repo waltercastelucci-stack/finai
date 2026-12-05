@@ -1598,8 +1598,12 @@
       if (!toastEl || !msgEl || !iconEl) return;
 
       msgEl.textContent = message;
-      iconEl.setAttribute('data-lucide', isError ? 'alert-circle' : 'check-circle-2');
-      iconEl.className = isError ? 'w-4 h-4 text-rose-400' : 'w-4 h-4 text-emerald-400';
+      // O Lucide troca <i> por <svg> (que não aceita .className). Recria o <i> a cada toast.
+      const freshIcon = document.createElement('i');
+      freshIcon.id = 'toast-icon';
+      freshIcon.setAttribute('data-lucide', isError ? 'alert-circle' : 'check-circle-2');
+      freshIcon.setAttribute('class', isError ? 'w-4 h-4 text-rose-400' : 'w-4 h-4 text-emerald-400');
+      iconEl.replaceWith(freshIcon);
 
       toastEl.classList.remove('hidden');
       lucide.createIcons();
