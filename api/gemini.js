@@ -8,7 +8,7 @@ const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'finai-app-ac091';
 const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const ALLOWED_MODELS = new Set(['gemini-3-flash-preview', 'gemini-2.5-flash']);
-const MAX_BODY_BYTES = 100 * 1024; // 100 KB
+const MAX_BODY_BYTES = 3.5 * 1024 * 1024; // ~3,5 MB (fotos/prints reduzidos no app; o limite da Vercel é 4,5 MB)
 const MAX_OUTPUT_TOKENS = 16384;
 const LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX || 30); // chamadas por usuário
 const LIMIT_WINDOW_MS = 60 * 60 * 1000; // por hora
