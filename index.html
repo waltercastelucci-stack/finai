@@ -767,13 +767,13 @@
           <div>
             <span id="api-key-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-200/80 text-slate-600 border border-slate-300/60">
               <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-              Usando chave padrão / Não configurada
+              Usando a IA compartilhada do FinAI (sem chave)
             </span>
           </div>
 
           <!-- Campo de input da API Key com botão de olho -->
           <div class="space-y-1.5">
-            <label for="settings-api-key-input" class="block text-xs font-semibold text-slate-700">Chave da API do Google AI Studio</label>
+            <label for="settings-api-key-input" class="block text-xs font-semibold text-slate-700">Chave própria do Google AI Studio (opcional)</label>
             <div class="relative">
               <input
                 id="settings-api-key-input"
@@ -2096,33 +2096,67 @@
     }
 
     async function callGeminiAPI(payload, maxRetries = 2) {
+      // Padrão: IA compartilhada via servidor (/api/gemini). Se o usuário salvou
+      // uma chave própria, ela é usada direto (com a cota dele).
       const customKey = getStoredApiKey();
-      const activeKey = customKey || GEMINI_API_KEY;
+      const useProxy = !customKey;
+      let idToken = null;
 
-      if (!activeKey) {
-        const missingErr = new Error('Nenhuma chave API configurada nesta conta.');
-        missingErr.isMissingKey = true;
-        missingErr.apiDetail = 'Cole sua chave AIza... nas Configurações e toque em Salvar Chave para sincronizá-la na sua conta.';
-        throw missingErr;
+      if (useProxy) {
+        const currentUser = auth && auth.currentUser;
+        if (!currentUser) {
+          const e = new Error('Faça login para usar a IA.');
+          e.apiDetail = e.message;
+          e.isAuthError = true;
+          throw e;
+        }
+        idToken = await currentUser.getIdToken();
       }
 
       let lastError = null;
 
       for (const model of GEMINI_MODELS) {
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(activeKey)}`;
         let delay = 1000;
 
         for (let attempt = 0; attempt <= maxRetries; attempt++) {
           try {
-            const response = await fetch(apiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-            });
+            let response;
+            if (useProxy) {
+              response = await fetch('/api/gemini', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ model, payload }),
+              });
+            } else {
+              // Chave no cabeçalho (formato AIza... e AQ....), nunca na URL
+              const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+              response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': customKey },
+                body: JSON.stringify(payload),
+              });
+            }
 
             if (!response.ok) {
               const errJson = await response.json().catch(() => null);
               const apiDetail = errJson?.error?.message || '';
+
+              // Servidor de IA não publicado (pasta api/ ausente) ou limite de uso: não adianta tentar de novo
+              if (useProxy && response.status === 404 && !errJson) {
+                const e = new Error('Servidor de IA não encontrado (/api/gemini). Confira se a pasta api/ foi enviada ao GitHub e publicada na Vercel.');
+                e.apiDetail = e.message;
+                e.isFatal = true;
+                throw e;
+              }
+              if (useProxy && errJson?.error?.status === 'FINAI_RATE_LIMIT') {
+                const e = new Error(apiDetail);
+                e.apiDetail = apiDetail;
+                e.isFatal = true;
+                throw e;
+              }
 
               if (response.status === 404) {
                 lastError = new Error(apiDetail || `Modelo ${model} indisponível`);
@@ -2131,7 +2165,7 @@
               }
 
               if (response.status === 400 || response.status === 401 || response.status === 403) {
-                const authErr = new Error(apiDetail || 'Chave API ausente ou inválida');
+                const authErr = new Error(apiDetail || 'Acesso à IA negado');
                 authErr.isAuthError = true;
                 authErr.apiDetail = apiDetail;
                 authErr.httpStatus = response.status;
@@ -2154,7 +2188,7 @@
             if (!text) throw new Error('Resposta vazia da IA');
             return text;
           } catch (err) {
-            if (err.isAuthError) throw err;
+            if (err.isAuthError || err.isFatal) throw err;
             lastError = err;
             if (attempt < maxRetries) {
               await new Promise(res => setTimeout(res, delay));
@@ -2164,7 +2198,7 @@
         }
       }
 
-      throw lastError || new Error('Falha ao conectar com a API do Gemini');
+      throw lastError || new Error('Falha ao conectar com a IA');
     }
 
     function buildFinancialContextText() {
@@ -2285,10 +2319,10 @@ ${topExpenses || 'Nenhum gasto registrado.'}
         const hasCustomKey = Boolean(getStoredApiKey());
         const errorTitle = hasCustomKey
           ? 'Não foi possível validar sua chave da API'
-          : 'Chave da API do Gemini necessária';
+          : 'Não foi possível usar a IA agora';
         const errorDesc = hasCustomKey
           ? 'Verifique se a chave colada está correta e ativa no Google AI Studio, ou use o botão Testar Conexão nas configurações.'
-          : 'Para usar o assistente de IA diretamente no seu celular, cole sua chave gratuita do Google AI Studio nas configurações.';
+          : 'O servidor de IA do FinAI não respondeu. Tente novamente em instantes. Se persistir, você pode usar sua própria chave gratuita do Google AI Studio nas configurações.';
         const detailHTML = err?.apiDetail
           ? `<p class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300/60 font-mono text-[11px] text-amber-950 break-words">Detalhe: ${escapeHTML(err.apiDetail)}</p>`
           : '';
@@ -2311,7 +2345,7 @@ ${topExpenses || 'Nenhum gasto registrado.'}
               class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
             >
               <i data-lucide="settings" class="w-3.5 h-3.5"></i>
-              Configurar Chave API
+              Usar chave própria
             </button>
           </div>
         `;
@@ -2444,7 +2478,7 @@ ${topExpenses || 'Nenhum gasto registrado.'}
               class="mt-2 w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
             >
               <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
-              Configurar Chave API
+              Usar chave própria
             </button>
           ` : '';
 
@@ -2538,7 +2572,7 @@ ${contextText}`
           role: 'model',
           text: hasCustomKey
             ? 'Não consegui conectar com sua chave da API do Gemini. Confira se a chave está correta nas configurações.'
-            : 'Para conversar com a IA diretamente no seu celular, configure sua chave gratuita do Google AI Studio.',
+            : 'A IA do FinAI não respondeu agora. Tente novamente em instantes ou use sua própria chave nas configurações.',
           showConfigBtn: true,
         });
         renderChatMessages();
@@ -2570,7 +2604,7 @@ ${contextText}`
           badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Chave sincronizada na sua conta';
         } else {
           badgeEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-200/80 text-slate-600 border border-slate-300/60';
-          badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Usando chave padrão / Não configurada';
+          badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Usando a IA compartilhada do FinAI (sem chave)';
         }
       }
       lucide.createIcons();
@@ -2625,17 +2659,7 @@ ${contextText}`
       const feedbackEl = document.getElementById('api-key-test-feedback');
       if (!btn || !feedbackEl) return;
 
-      const currentKey = getStoredApiKey() || GEMINI_API_KEY;
-      if (!currentKey) {
-        feedbackEl.className = 'rounded-xl p-3 text-xs leading-relaxed bg-amber-50 text-amber-900 border border-amber-200 space-y-1';
-        feedbackEl.innerHTML = `
-          <p><strong>Nenhuma chave salva nesta conta.</strong></p>
-          <p>Cole sua chave <code class="bg-white px-1 rounded">AIza...</code> acima e clique em <strong>Salvar Chave</strong> para sincronizá-la entre seus aparelhos.</p>
-        `;
-        feedbackEl.classList.remove('hidden');
-        inputEl?.focus();
-        return;
-      }
+      const usingOwnKey = Boolean(getStoredApiKey());
 
       btn.disabled = true;
       btn.classList.add('opacity-60');
@@ -2649,7 +2673,9 @@ ${contextText}`
         }, 0);
 
         feedbackEl.className = 'rounded-xl p-3 text-xs leading-relaxed bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium';
-        feedbackEl.innerHTML = '<strong>Conexão aprovada!</strong> Sua chave está funcionando e salva na sua conta na nuvem.';
+        feedbackEl.innerHTML = usingOwnKey
+          ? '<strong>Conexão aprovada!</strong> Sua chave própria está funcionando e salva na sua conta na nuvem.'
+          : '<strong>Conexão aprovada!</strong> A IA compartilhada do FinAI está funcionando.';
       } catch (err) {
         const detail = err?.apiDetail || err?.message || 'Erro desconhecido';
         const isPermissionDenied = detail.toLowerCase().includes('permission denied');
@@ -2659,7 +2685,7 @@ ${contextText}`
 
         feedbackEl.className = 'rounded-xl p-3 text-xs leading-relaxed bg-rose-50 text-rose-800 border border-rose-200 space-y-1.5';
         feedbackEl.innerHTML = `
-          <p><strong>Falha na validação:</strong> Verifique se a chave começa com <code class="bg-white px-1 rounded">AIza</code> e está ativa no Google AI Studio.</p>
+          <p><strong>Falha na validação:</strong> ${usingOwnKey ? 'Verifique se a chave foi copiada inteira (começa com <code class="bg-white px-1 rounded">AIza</code> ou <code class="bg-white px-1 rounded">AQ.</code>) e está ativa no Google AI Studio.' : 'O servidor de IA não respondeu. Veja o detalhe abaixo.'}</p>
           ${extraHint}
           <p class="font-mono text-[11px] text-rose-700 break-words">Detalhe: ${escapeHTML(detail)}</p>
         `;
