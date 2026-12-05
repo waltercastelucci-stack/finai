@@ -9,7 +9,7 @@ const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const ALLOWED_MODELS = new Set(['gemini-3-flash-preview', 'gemini-2.5-flash']);
 const MAX_BODY_BYTES = 100 * 1024; // 100 KB
-const MAX_OUTPUT_TOKENS = 4096;
+const MAX_OUTPUT_TOKENS = 16384;
 const LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX || 30); // chamadas por usuário
 const LIMIT_WINDOW_MS = 60 * 60 * 1000; // por hora
 
@@ -109,11 +109,11 @@ module.exports = async function handler(req, res) {
     );
   }
 
+  // Só limita (teto) o tamanho da resposta; não força um valor quando o app não pede.
   const gc = payload.generationConfig || {};
-  payload.generationConfig = {
-    ...gc,
-    maxOutputTokens: Math.min(Number(gc.maxOutputTokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
-  };
+  if (gc.maxOutputTokens) {
+    payload.generationConfig = { ...gc, maxOutputTokens: Math.min(Number(gc.maxOutputTokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS) };
+  }
 
   try {
     const upstream = await fetch(
