@@ -2142,7 +2142,7 @@
 
             if (!response.ok) {
               const errJson = await response.json().catch(() => null);
-              const apiDetail = errJson?.error?.message || '';
+              const apiDetail = errJson?.error?.message || (useProxy ? `Resposta do servidor: HTTP ${response.status}` : '');
 
               // Servidor de IA não publicado (pasta api/ ausente) ou limite de uso: não adianta tentar de novo
               if (useProxy && response.status === 404 && !errJson) {
@@ -2184,8 +2184,18 @@
             }
 
             const result = await response.json();
-            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) throw new Error('Resposta vazia da IA');
+            const cand = result?.candidates?.[0];
+            const text = (cand?.content?.parts || []).filter(pt => !pt.thought).map(pt => pt.text || '').join('');
+            if (cand?.finishReason === 'MAX_TOKENS') {
+              const e = new Error('A resposta da IA foi cortada por tamanho (MAX_TOKENS). Tente novamente.');
+              e.apiDetail = e.message;
+              throw e;
+            }
+            if (!text) {
+              const e = new Error('Resposta vazia da IA' + (cand?.finishReason ? ` (motivo: ${cand.finishReason})` : result?.promptFeedback?.blockReason ? ` (bloqueio: ${result.promptFeedback.blockReason})` : ''));
+              e.apiDetail = e.message;
+              throw e;
+            }
             return text;
           } catch (err) {
             if (err.isAuthError || err.isFatal) throw err;
@@ -2323,8 +2333,8 @@ ${topExpenses || 'Nenhum gasto registrado.'}
         const errorDesc = hasCustomKey
           ? 'Verifique se a chave colada está correta e ativa no Google AI Studio, ou use o botão Testar Conexão nas configurações.'
           : 'O servidor de IA do FinAI não respondeu. Tente novamente em instantes. Se persistir, você pode usar sua própria chave gratuita do Google AI Studio nas configurações.';
-        const detailHTML = err?.apiDetail
-          ? `<p class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300/60 font-mono text-[11px] text-amber-950 break-words">Detalhe: ${escapeHTML(err.apiDetail)}</p>`
+        const detailHTML = (err?.apiDetail || err?.message)
+          ? `<p class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300/60 font-mono text-[11px] text-amber-950 break-words">Detalhe: ${escapeHTML(err.apiDetail || err.message)}</p>`
           : '';
 
         resultEl.innerHTML = `
